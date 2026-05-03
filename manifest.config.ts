@@ -26,7 +26,7 @@ export default defineManifest({
   side_panel: {
     default_path: 'index.html',
   },
-  permissions: ['sidePanel', 'activeTab', 'tabs'],
+  permissions: ['sidePanel', 'activeTab', 'tabs', 'scripting'],
   background: {
     service_worker: 'src/service_worker.ts',
   },
@@ -34,10 +34,12 @@ export default defineManifest({
     {
       js: ['src/content/main.ts'],
       matches: [
-        'https://creator.xiaohongshu.com/publish/*',
-        'https://www.xiaohongshu.com/explore/*',
+        'https://creator.xiaohongshu.com/*',
+        'https://www.xiaohongshu.com/*',
+        'https://xiaohongshu.com/*',
       ],
       run_at: 'document_idle',
+      all_frames: true,
     },
   ],
 });

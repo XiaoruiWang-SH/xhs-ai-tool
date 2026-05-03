@@ -8,6 +8,52 @@ interface Message {
   data?: any;
 }
 
+// 记录已注入 Content Script 的标签页
+const injectedTabs = new Set<number>();
+
+// 检查并确保 Content Script 已注入
+async function ensureContentScriptInjected(tabId: number, tabUrl?: string): Promise<boolean> {
+  if (injectedTabs.has(tabId)) {
+    return true;
+  }
+
+  // 检查是否是小红书页面
+  if (tabUrl && !isXiaohongshuPage(tabUrl)) {
+    console.log('当前页面不是小红书页面，跳过 Content Script 注入');
+    return false;
+  }
+
+  try {
+    // 尝试先发送一个测试消息，检查 Content Script 是否已经在运行
+    await chrome.tabs.sendMessage(tabId, { action: 'ping' });
+    injectedTabs.add(tabId);
+    return true;
+  } catch {
+    // Content Script 没有在运行，尝试编程式注入
+    console.log('Content Script 未运行，尝试编程式注入...');
+
+    try {
+      // 注入 Content Script
+      await chrome.scripting.executeScript({
+        target: { tabId: tabId },
+        files: ['src/content/main.ts'],
+      });
+
+      // 等待 Content Script 初始化
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      // 再次测试连接
+      await chrome.tabs.sendMessage(tabId, { action: 'ping' });
+      injectedTabs.add(tabId);
+      console.log('Content Script 编程式注入成功');
+      return true;
+    } catch (injectError) {
+      console.error('Content Script 编程式注入失败:', injectError);
+      return false;
+    }
+  }
+}
+
 // 记录 side panel 的运行状态
 const sidePanelStatus = {
   isRunning: false,
@@ -188,24 +234,54 @@ async function handleApplyContentToPage(
       return;
     }
 
+    // 检查是否是小红书页面
+    if (!tab.url || !isXiaohongshuPage(tab.url)) {
+      console.log('当前页面不是小红书页面，无法应用内容');
+      sendResponse({
+        success: false,
+        error: '请在小红书页面上使用此功能。当前页面：' + (tab.url || '未知'),
+      });
+      return;
+    }
+
+    // 确保 Content Script 已注入
+    const isInjected = await ensureContentScriptInjected(tab.id, tab.url);
+    if (!isInjected) {
+      sendResponse({
+        success: false,
+        error: '无法与页面建立连接。请刷新页面后重试，或确保您在小红书的发布页面或探索页面上。',
+      });
+      return;
+    }
+
     // 发送消息到content script应用内容 (只转发，不存储)
-    const response = await chrome.tabs.sendMessage(tab.id, {
-      action: 'applyEditedContent',
-      data: {
-        title: data.title || '',
-        content: data.content || '',
-        messageId: data.messageId,
-        timestamp: data.timestamp,
-      },
-    });
+    try {
+      const response = await chrome.tabs.sendMessage(tab.id, {
+        action: 'applyEditedContent',
+        data: {
+          title: data.title || '',
+          content: data.content || '',
+          messageId: data.messageId,
+          timestamp: data.timestamp,
+        },
+      });
 
-    console.log('Service Worker: Content script响应:', response);
+      console.log('Service Worker: Content script响应:', response);
 
-    sendResponse({
-      success: response?.success || false,
-      message: response?.message || '内容应用状态未知',
-      error: response?.error,
-    });
+      sendResponse({
+        success: response?.success || false,
+        message: response?.message || '内容应用状态未知',
+        error: response?.error,
+      });
+    } catch (sendError) {
+      console.error('Service Worker: 发送消息到 Content Script 失败:', sendError);
+      // 清除已注入标记，下次重试
+      injectedTabs.delete(tab.id);
+      sendResponse({
+        success: false,
+        error: '与页面通信失败。请刷新页面后重试。错误信息：' + (sendError as Error).message,
+      });
+    }
   } catch (error) {
     console.error('Service Worker: 应用内容到页面失败:', error);
     sendResponse({
@@ -240,23 +316,53 @@ async function handleApplyCommentToPage(
       return;
     }
 
+    // 检查是否是小红书页面
+    if (!tab.url || !isXiaohongshuPage(tab.url)) {
+      console.log('当前页面不是小红书页面，无法应用评论');
+      sendResponse({
+        success: false,
+        error: '请在小红书页面上使用此功能。当前页面：' + (tab.url || '未知'),
+      });
+      return;
+    }
+
+    // 确保 Content Script 已注入
+    const isInjected = await ensureContentScriptInjected(tab.id, tab.url);
+    if (!isInjected) {
+      sendResponse({
+        success: false,
+        error: '无法与页面建立连接。请刷新页面后重试，或确保您在小红书的发布页面或探索页面上。',
+      });
+      return;
+    }
+
     // 发送消息到content script应用评论 (只转发，不存储)
-    const response = await chrome.tabs.sendMessage(tab.id, {
-      action: 'applyCommentContent',
-      data: {
-        content: data.content || '',
-        messageId: data.messageId,
-        timestamp: data.timestamp,
-      },
-    });
+    try {
+      const response = await chrome.tabs.sendMessage(tab.id, {
+        action: 'applyCommentContent',
+        data: {
+          content: data.content || '',
+          messageId: data.messageId,
+          timestamp: data.timestamp,
+        },
+      });
 
-    console.log('Service Worker: Content script响应:', response);
+      console.log('Service Worker: Content script响应:', response);
 
-    sendResponse({
-      success: response?.success || false,
-      message: response?.message || '评论应用状态未知',
-      error: response?.error,
-    });
+      sendResponse({
+        success: response?.success || false,
+        message: response?.message || '评论应用状态未知',
+        error: response?.error,
+      });
+    } catch (sendError) {
+      console.error('Service Worker: 发送消息到 Content Script 失败:', sendError);
+      // 清除已注入标记，下次重试
+      injectedTabs.delete(tab.id);
+      sendResponse({
+        success: false,
+        error: '与页面通信失败。请刷新页面后重试。错误信息：' + (sendError as Error).message,
+      });
+    }
   } catch (error) {
     console.error('Service Worker: 应用评论到页面失败:', error);
     sendResponse({
@@ -269,6 +375,34 @@ async function handleApplyCommentToPage(
 // 检查是否为小红书页面
 function isXiaohongshuPage(url: string): boolean {
   return /^https:\/\/.*\.xiaohongshu\.com\/.*$/.test(url);
+}
+
+// 检查是否为发布页面（可以应用标题和内容的页面）
+function isPublishPage(url: string): boolean {
+  // 发布页面：https://creator.xiaohongshu.com/publish/*
+  return /^https:\/\/creator\.xiaohongshu\.com\/publish\/.*$/.test(url);
+}
+
+// 检查是否为笔记详情页（可以应用评论的页面）
+function isNoteDetailPage(url: string): boolean {
+  // 笔记详情页：https://www.xiaohongshu.com/explore/[note-id]
+  // 或者其他笔记详情页面
+  return /^https:\/\/www\.xiaohongshu\.com\/explore\/[^/]+$/.test(url) ||
+         /^https:\/\/www\.xiaohongshu\.com\/discovery\/item\/[^/]+$/.test(url);
+}
+
+// 获取页面类型描述
+function getPageTypeDescription(url: string): string {
+  if (isPublishPage(url)) {
+    return '发布页面（支持应用标题和内容）';
+  }
+  if (isNoteDetailPage(url)) {
+    return '笔记详情页（支持应用评论）';
+  }
+  if (url.includes('xiaohongshu.com/explore')) {
+    return '探索页面（浏览页面，不支持直接应用内容）';
+  }
+  return '其他页面';
 }
 
 // 打开侧边栏
