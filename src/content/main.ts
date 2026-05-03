@@ -375,6 +375,25 @@ async function collectCommentPageContent() {
   return data;
 }
 
+// 检测当前页面类型
+function getPageType(): 'publish' | 'explore' | 'detail' | 'other' {
+  const url = window.location.href;
+
+  if (url.includes('creator.xiaohongshu.com/publish')) {
+    return 'publish';
+  }
+
+  if (url.includes('www.xiaohongshu.com/explore')) {
+    return 'explore';
+  }
+
+  if (url.includes('www.xiaohongshu.com/explore/') || url.includes('/explore/')) {
+    return 'detail';
+  }
+
+  return 'other';
+}
+
 // 应用编辑后的内容回到页面
 function applyEditedContent(editedData: {
   title?: string;
@@ -384,6 +403,31 @@ function applyEditedContent(editedData: {
 }) {
   try {
     console.log('Content Script: 开始应用编辑后的内容:', editedData);
+
+    // 检测页面类型
+    const pageType = getPageType();
+    console.log('Content Script: 当前页面类型:', pageType);
+
+    // 如果不是发布页面，提供友好提示
+    if (pageType !== 'publish') {
+      const pageDescriptions: Record<string, string> = {
+        explore: '探索页面（浏览笔记）',
+        detail: '笔记详情页面',
+        other: '其他页面',
+      };
+
+      const suggestion = pageType === 'explore' || pageType === 'detail'
+        ? '请先进入小红书创作者平台的发布页面（creator.xiaohongshu.com/publish）来创建新笔记。'
+        : '请确保您在小红书创作者平台的发布页面上使用此功能。';
+
+      console.warn(`Content Script: 当前在${pageDescriptions[pageType] || '非发布页面'}，无法应用内容`);
+
+      return {
+        success: false,
+        error: `当前在${pageDescriptions[pageType] || '非发布页面'}，无法应用内容。${suggestion}`,
+        pageType,
+      };
+    }
 
     const appliedFields: string[] = [];
 
@@ -482,7 +526,8 @@ function applyEditedContent(editedData: {
       console.warn('Content Script: 没有应用任何内容');
       return {
         success: false,
-        error: '没有找到可应用的页面元素',
+        error: '在发布页面上未找到可应用的页面元素。请确保您已打开小红书创作者平台的发布页面。',
+        pageType: 'publish',
       };
     }
   } catch (error) {
@@ -511,6 +556,10 @@ function applyCommentContent(commentData: {
       };
     }
 
+    // 检测页面类型
+    const pageType = getPageType();
+    console.log('Content Script: 当前页面类型:', pageType);
+
     // 查找评论输入框的 p 标签，优先使用 id，然后使用 class 或元素选择器
     let commentInput: HTMLParagraphElement | null = null;
 
@@ -529,11 +578,36 @@ function applyCommentContent(commentData: {
       console.log('Content Script: 通过 ID 找到评论输入框');
     }
 
+    // 再尝试其他可能的选择器
+    if (!commentInput) {
+      // 尝试查找通用的评论输入框
+      commentInput = document.querySelector(
+        '.input-box .content-edit p, .comment-input p, textarea'
+      ) as HTMLParagraphElement;
+
+      if (commentInput) {
+        console.log('Content Script: 通过通用选择器找到评论输入框');
+      }
+    }
+
     if (!commentInput) {
       console.warn('Content Script: 未找到评论输入框');
+
+      // 根据页面类型提供不同的提示
+      let errorMessage = '未找到评论输入框。';
+
+      if (pageType === 'explore' || pageType === 'detail') {
+        errorMessage = '在当前页面未找到评论输入框。请先点击笔记详情页或评论区的评论输入框，然后再尝试应用评论内容。';
+      } else if (pageType === 'publish') {
+        errorMessage = '在发布页面不需要评论功能。评论功能适用于浏览笔记时发表评论。';
+      } else {
+        errorMessage = '未找到评论输入框。请确保您在小红书笔记详情页，并且评论输入框已显示。';
+      }
+
       return {
         success: false,
-        error: '未找到评论输入框',
+        error: errorMessage,
+        pageType,
       };
     }
 

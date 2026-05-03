@@ -377,6 +377,34 @@ function isXiaohongshuPage(url: string): boolean {
   return /^https:\/\/.*\.xiaohongshu\.com\/.*$/.test(url);
 }
 
+// 检查是否为发布页面（可以应用标题和内容的页面）
+function isPublishPage(url: string): boolean {
+  // 发布页面：https://creator.xiaohongshu.com/publish/*
+  return /^https:\/\/creator\.xiaohongshu\.com\/publish\/.*$/.test(url);
+}
+
+// 检查是否为笔记详情页（可以应用评论的页面）
+function isNoteDetailPage(url: string): boolean {
+  // 笔记详情页：https://www.xiaohongshu.com/explore/[note-id]
+  // 或者其他笔记详情页面
+  return /^https:\/\/www\.xiaohongshu\.com\/explore\/[^/]+$/.test(url) ||
+         /^https:\/\/www\.xiaohongshu\.com\/discovery\/item\/[^/]+$/.test(url);
+}
+
+// 获取页面类型描述
+function getPageTypeDescription(url: string): string {
+  if (isPublishPage(url)) {
+    return '发布页面（支持应用标题和内容）';
+  }
+  if (isNoteDetailPage(url)) {
+    return '笔记详情页（支持应用评论）';
+  }
+  if (url.includes('xiaohongshu.com/explore')) {
+    return '探索页面（浏览页面，不支持直接应用内容）';
+  }
+  return '其他页面';
+}
+
 // 打开侧边栏
 function openSidePanel(tabId: number, callback?: () => void): void {
   chrome.sidePanel.open(
