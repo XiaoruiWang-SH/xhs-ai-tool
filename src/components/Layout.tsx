@@ -1,12 +1,17 @@
 import React, { useState } from 'react';
 import { Header } from './Header';
+import { useTheme } from '../services/ThemeContext';
 
 interface LayoutProps {
   children: React.ReactNode;
   onSettingsClick: () => void;
+  onHistoryClick?: () => void;
+  onTemplateClick?: () => void;
+  onBatchClick?: () => void;
+  onAnalyticsClick?: () => void;
 }
 
-export type TabType = 'chat' | 'settings';
+export type TabType = 'chat' | 'settings' | 'history' | 'templates' | 'batch' | 'analytics';
 
 interface Tab {
   type: TabType;
@@ -17,19 +22,30 @@ interface Tab {
 export const Layout: React.FC<LayoutProps> = ({
   children,
   onSettingsClick,
+  onHistoryClick,
+  onTemplateClick,
+  onBatchClick,
+  onAnalyticsClick,
 }) => {
-  return (
-    <div className="flex flex-col h-screen max-w-sm mx-auto bg-chrome-bg">
-      {/* Header */}
-      <Header onSettingsClick={onSettingsClick} />
+  const { isDark } = useTheme();
 
-      {/* Content Area */}
-        {children}
+  return (
+    <div className={`flex flex-col h-screen max-w-sm mx-auto ${
+      isDark ? 'bg-slate-900' : 'bg-chrome-bg'
+    }`}>
+      <Header
+        onSettingsClick={onSettingsClick}
+        onHistoryClick={onHistoryClick}
+        onTemplateClick={onTemplateClick}
+        onBatchClick={onBatchClick}
+        onAnalyticsClick={onAnalyticsClick}
+      />
+
+      {children}
     </div>
   );
 };
 
-// Tab Content Wrapper Component
 export const TabContent: React.FC<{
   tabType: TabType;
   isActive?: boolean;

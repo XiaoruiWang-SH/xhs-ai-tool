@@ -605,6 +605,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sender: sender.tab?.id,
   });
 
+  // 处理来自 Service Worker 的 ping 消息，用于检测 Content Script 是否正在运行
+  if (message.action === 'ping') {
+    console.log('Content Script: 收到 ping 消息，响应 pong');
+    sendResponse({ success: true, message: 'pong' });
+    return true;
+  }
+
   if (message.action === 'messageFromSidepanel') {
     console.log('Content Script: 收到来自sidepanel的消息:', message.data);
     sendResponse({ success: true, message: '消息已在页面显示' });
